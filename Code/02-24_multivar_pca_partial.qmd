@@ -190,6 +190,7 @@ weather %>%
 
 ```
 
+.x is in place of data
 ```{r r2 plot}
 weather %>%
   dplyr::select(-site, -year) %>%
@@ -221,16 +222,18 @@ weather %>%
 
 ```
 
+Slice take outs the top 6 variables.
+nesting provides more flexability because it creates a different scale for each plot
 # Multicollinearity 
 ## Concepts  
-Multicollinearity definition: more than two explanatory variables in a multiple regression model are highly linearly related.  
+Multicollinearity definition: more than two explanatory (x)variables in a multiple regression model are highly linearly related.  
 
 
 Multicollinearity is an issue because:  
 
 - Model estimates magnitude and direction (+ or -) can change for multicollinear variables compared to a non-multicollinear model.  
   
-- Model estimates standard error are inflated, directly affecting p-values, estimate significance, and power.  
+- Model estimates(slopes) standard error are inflated, directly affecting p-values, estimate significance, and power.  
   
 
 ## Applied example  
@@ -241,8 +244,8 @@ weather %>%
   ggplot(aes(x = mean_dayl.s_Apr, 
              y = sum_prcp.mm_Oct)) +
   geom_point() +
-  geom_smooth(method="lm") +
-  stat_correlation()
+  geom_smooth(method="lm") #+
+  #stat_correlation()
 ```
 
 Two correlated variables:
@@ -258,7 +261,11 @@ weather %>%
 Now let's fit some models with one or two uncorrelated and correlated variables explaining fiberstrength and see what happens.  
 
 ```{r strength ~ mean_dayl.s_Apr}
-lm_dayl.apr 
+lm_dayl.apr <- lm(strength_gtex ~ mean_dayl.s_Apr,
+                  data = weather) %>%
+  tidy() %>%
+  filter(term != "(Intercept)") %>% 
+mutate(mod = "lm_dayl.apr")
 
 lm_dayl.apr
 
@@ -309,10 +316,21 @@ lm_dayl.apr %>%
                              "lm_2var.uncor",
                              "lm_2var.cor"))) %>%
   filter(term != "mean_dayl.s_May") %>%
-  ggplot(aes(x=mod))
+  ggplot(aes(x=mod)) +
+  geom_pointrange(aes(y = estimate,
+                      ymin = estimate - std.error,
+                      ymax = estimate + std.error
+                      )) +
+  facet_wrap(~term, scales = "free_y") +
+  scale_x_discrete(guide = guide_axis(n.dodge =2))
 
 ```
 
+When it was with a correlated variable it changes the magnitude and the it is negative. 
+
+The estimate and error do not change with a uncorrelated x variable.
+
+List in the order that you want it in the ggplot.
 What has happened with **mean_dayl.s_April** and **sum_prcp.mm_Oct** estimates and standard error when modeled i) alone, or with another uncorrelated variable vs. ii) with another correlated variable?
 
 One way to check the degree of multicollinearity between two predictos is with the variance inflation factor (VIF).  
@@ -327,8 +345,11 @@ General rule of thumb:
 Let's check the variance inflation factor (VIF) of both uncorrelated and correlated models
 ```{r vif uncorrelated}
 # Uncorrelated
+vif (lm(strength_gtex ~ mean_dayl.s_Apr + 
+                   sum_prcp.mm_Oct,
+   data = weather))
 ```
-
+NOt multicollinear because close to 1
 
 ```{r vif correlated}
 # Correlated
@@ -338,6 +359,7 @@ lm(strength_gtex ~ mean_dayl.s_Apr +
   vif()
 
 ```
+very high VIF so very high multicollinearity
 
 ## Dealing with multicollinearity  
 So what now?  
@@ -362,7 +384,8 @@ Some analysis do the normalization for you (like PCA), and others don't (like k-
 
 Since both PCA and k-means only take numerical variables, let's select them now.  
 ```{r selecting only numerical vars}
-weather_n 
+weather_n <- weather %>%
+  dplyr::select(-year,-site,-strength_gtex)
 
 weather_n
 ```
@@ -377,7 +400,7 @@ Works well when at least some predictors are correlated.
 PCA:  
 
 - Is used for dimensionality reduction  
-- Is an unsupervised analysis (no outcome)  
+- Is an unsupervised analysis (no outcome)(no y variables)  
 - Only takes predictors  
 - Predictors need to be numerical  
 
@@ -395,25 +418,42 @@ Some PCA properties:
 knitr::include_graphics("https://miro.medium.com/v2/resize:fit:1200/1*V4H3Cu8qGr_90WANKSO9BA.gif")
 ```
 Let's run PCA for our weather data.  
+PC1 will allows explain the most variance and the length of the vectors show how large the variance.
 
 ```{r pca model}
-mod_pca 
+mod_pca <- prcomp(weather_n, scale. = T)
 
+mod_pca
+
+summary(mod_pca)
 ```
 
+PC1 will allows be the most important and the will be 72 componenets because there is 72 variables.
+PC is there to define a threshold
 ## Choosing number of PCs  
 Based on scree plot (total variance):  
 ```{r pca checking number of components}
 # Scree plot
+fviz_eig(mod_pca,
+         
+         )
 
 ```
     
+Use PCA to reduce the number i dimensions and make then uncorrlated.
+
+
 PCs 1 and 2 explain ~35% and ~26% (61%) of total variance.
 This indicates that original variables were correlated (as we expected).   
 
 If wanted to use enough PCs to explain 70% of total variance, how many would we need?  
 ```{r PCs to explain 70pct variance}
-
+mod_pca %>%
+  get_eig() %>%
+  mutate(pc = 1:72)%>%
+  ggpplot(aes(x = pc,
+              y=cumilative.variance.))
+geom_hline
 
 ```
     
@@ -442,7 +482,9 @@ mod_pca$rotation %>%
 Which variables contributed most to PC1, regardless of direction?  
 
 ```{r variables contributing to PC1}
-
+fviz_contrib(mod_pca,
+             choice = "var",
+             axes =1)
 ```
   
 Let's check the eigenvectors for both PCs 1 and 2 variables:  
@@ -460,7 +502,12 @@ The longer is the eigenvector for a given variable, the more important it is tow
 
 Let's plot PC1 vs PC2 scores, look for any groupings.  
 
+PC1 ~ sum_precip_oct * coefficient +
+mean_daylength_jan * coefficient
+The coefficients are those weights
 ```{r PC1 vs PC2}
+fviz_pca_ind(mod_pca,
+             label = F)
 
 ```
   
@@ -478,18 +525,21 @@ Let's add the first 4 PCs to our original dataset and run a regression versus gr
 
 ```{r pca scores}
 # Extract first 4 PCs scores
-pca_scores 
+pca_scores <- mod_pca$x %>%
+  as.data.frame() %>%
+  dplyr::select((PC1:PC4))
 
 pca_scores
 ```
 
 ```{r pca regression}
 # Adding PCs 1-4 scores to original data set
-weather_postpca 
+weather_postpca <- weather %>%
+  bind_cols(pca_scores)
 
 # Regression of yield ~ PCs
 
-lm_pca 
+lm_pca <- lm(strength_gtex ~ PC1 + PC2 + PC3 + PC4, data = weather_postpca)
 
 # Summary  
 summary(lm_pca)
@@ -498,12 +548,16 @@ summary(lm_pca)
 
 ```{r pca regression}
 # Checking VIF
-
+vif(lm_pca)
 ```
 
 ```{r pca regression plots}
 # Plotting strength vs PC1
-
+ggplot(data = weather_postpca,
+       aes(x = PC1,
+           y = strength_gtex)) +
+  geom_point() +
+  geom_smooth()
 ```
 
 
